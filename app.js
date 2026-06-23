@@ -200,7 +200,7 @@ async function doRegister(){
   $('#regSubmit').disabled = true;
 
   const id = (crypto.randomUUID ? crypto.randomUUID() : 'p_'+Date.now()+Math.random().toString(36).slice(2));
-  me = { id, name, area, avatar: avatarSeed, xp: 0, level: 1, badges: [], missions_done: [], prompts_created: 0, team_id: null };
+  me = { id, name, area, avatar: avatarSeed, xp: 0, level: 1, badges: [], missions_done: [], prompts_created: 0, team_id: null, pretest_score: null, posttest_score: null };
 
   const { error } = await sb.from('cap_players').insert({
     id, name, area, avatar: avatarSeed, xp: 0, level: 1,
@@ -264,9 +264,10 @@ const MISSIONS = [
   { id:'m1', icon:'✍️', name:'El Arte del Prompt',  sub:'Quiz + escribe un prompt', xp:56 },
   { id:'m2', icon:'📁', name:'Projects',            sub:'Quiz + diseña un Project', xp:56 },
   { id:'m3', icon:'🎨', name:'Artifacts',           sub:'Quiz + crea un Artifact', xp:56 },
-  { id:'m4', icon:'🤖', name:'Cowork',              sub:'Quiz + tarea con Cowork', xp:64 },
-  { id:'m5', icon:'👑', name:'Maestría Claude',     sub:'Quiz jefe + automatiza', xp:112 },
+  { id:'m4', icon:'🤖', name:'Cowork',              sub:'Quiz + tarea con Cowork', xp:64, optional:true },
+  { id:'m5', icon:'👑', name:'Maestría Claude',     sub:'Quiz jefe + automatiza', xp:112, optional:true },
 ];
+const CORE_MISSIONS = MISSIONS.filter(m=>!m.optional);
 let currentMission = null;
 
 function missionDoneCount(){
@@ -279,12 +280,13 @@ function renderMissionMap(){
   <div class="mission-head"><span class="big">🎯</span>
     <div><span class="eyebrow">Fase de misiones</span>
     <h1 style="font-size:clamp(24px,4vw,34px)">Tu mapa de misiones</h1></div></div>
-  <p class="lead" style="margin:4px 0 18px">Completa misiones a tu ritmo. Cada una suma XP, sube tu nivel y desbloquea insignias. ¡Compite en el ranking en vivo! →</p>
+  <p class="lead" style="margin:4px 0 18px">Completa misiones a tu ritmo. Cada una suma XP, sube tu nivel y desbloquea insignias. Las marcadas <b>Opcional</b> requieren la app de escritorio (Cowork/Code) — si solo usas el chat, igual completas todo con las demás. ¡Compite en el ranking en vivo! →</p>
   <div class="mapgrid">
     ${MISSIONS.map((m,i)=>{
       const isDone = done.includes('mission:'+m.id);
-      return `<button class="mtile ${isDone?'done':''}" data-m="${m.id}">
+      return `<button class="mtile ${isDone?'done':''} ${m.optional?'opt':''}" data-m="${m.id}">
         <span class="st">${isDone?'✓':''}</span>
+        ${m.optional?'<span class="opttag">Opcional</span>':''}
         <span class="ic">${m.icon}</span>
         <span class="nm">${m.name}</span>
         <span class="sb">${m.sub}</span>
@@ -435,9 +437,13 @@ function openMission(mid){
   const stage = $('#stage');
   const m = MISSIONS.find(x=>x.id===mid);
   const head = `<div class="navrow" style="margin:0 0 14px"><button class="btn ghost sm" id="backMap">← Mapa de misiones</button>
-    <span class="pill violet">${m.icon} ${esc(m.name)}</span></div>`;
+    <span class="pill violet">${m.icon} ${esc(m.name)}</span>${m.optional?'<span class="pill gold">Opcional</span>':''}</div>`;
   stage.innerHTML = head;
   const body = document.createElement('div');
+  if(m.optional){
+    body.innerHTML = `<div class="note warn" style="margin-bottom:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+      <p><b>Misión opcional (bonus).</b> El reto práctico usa la <b>app de escritorio de Claude</b> (Cowork/Code). Si solo tienes el chat web, puedes responder el quiz y dejar el reto para después — ¡no afecta completar la capacitación!</p></div>`;
+  }
   stage.appendChild(body);
 
   // Helper: arma la sección de quiz con encabezado + umbral, marca quizpass al aprobar.
@@ -472,12 +478,12 @@ function openMission(mid){
     body.appendChild(buildEvidence({
       emoji:'💬', title:'Pregúntale a Claude qué es y para qué sirve',
       steps:[
-        'Abre Claude y escríbele: <b>"Explícame en 3 puntos cómo me puedes ayudar en mi trabajo en una empresa de refrigeración industrial."</b>',
+        `Abre Claude y escríbele: <b>"Trabajo en el área de ${esc(me.area||'mi empresa')}. Explícame en 3 puntos concretos cómo me puedes ayudar en mi día a día."</b>`,
         'Lee su respuesta.',
         'Pega aquí la respuesta completa que te dio Claude.',
       ],
       placeholder:'Pega aquí los 3 puntos que te respondió Claude…',
-      minLen:140, keywords:['claude','ayud','refriger','frio','trabajo','propon','analiz'], minKeywords:2,
+      minLen:140, keywords:['claude','ayud','trabajo','area','tarea','propon','analiz','puedo','puedes'], minKeywords:2,
       doneKey:'ev:m0', onValid:()=> tryCompleteMission('m0', MISSION_BADGE.m0),
     }));
   }
@@ -527,12 +533,12 @@ function openMission(mid){
     body.appendChild(buildEvidence({
       emoji:'🛠️', title:'Crea un Artifact útil para tu trabajo',
       steps:[
-        'Pídele a Claude que cree un Artifact concreto, p. ej.: <b>"Créame una checklist interactiva para revisar una cámara de frío antes de operar."</b>',
+        `Pídele a Claude que cree un Artifact útil para tu área (${esc(me.area||'tu trabajo')}). Ejemplos: una checklist interactiva, una calculadora, una tabla o un documento que uses de verdad.`,
         'Mira cómo aparece en el panel de Artifacts.',
         'Pega aquí lo que generó Claude (el contenido del Artifact).',
       ],
       placeholder:'Pega aquí el contenido del Artifact que creó Claude…',
-      minLen:150, keywords:['checklist','tabla','calcula','document','frio','camara','revis','paso','lista'], minKeywords:2,
+      minLen:150, keywords:['checklist','tabla','calcula','document','revis','paso','lista','plantilla','formato','herramienta'], minKeywords:2,
       doneKey:'ev:m3', onValid:()=> tryCompleteMission('m3', MISSION_BADGE.m3),
     }));
   }
@@ -594,7 +600,104 @@ const MISSION_BADGE = { m0:null, m1:'primer-prompt', m2:'detective', m3:null, m4
 
 async function checkAllMissions(){
   if(!me) return;
-  if(missionDoneCount() === MISSIONS.length) await grant('claude-expert');
+  // La insignia "Claude Expert" se logra completando las misiones CORE
+  // (las opcionales Cowork/Code son bonus y no bloquean a quien solo tiene chat).
+  const coreDone = CORE_MISSIONS.every(m => me.missions_done?.includes('mission:'+m.id));
+  if(coreDone) await grant('claude-expert');
+}
+
+// ============================================================
+//  DIAGNÓSTICO PRE / POST — mide aprendizaje real
+//  Las MISMAS preguntas al inicio (sin nota) y al cierre (con XP).
+//  La app calcula cuánto mejoró cada persona y el grupo.
+// ============================================================
+const DIAG_QUIZ = [
+  {q:'¿Cuál es la mejor forma de pedirle algo a Claude?', opts:['Darle contexto: quién eres, qué tarea y en qué formato','Escribir una sola palabra','Mientras más vago, mejor'], a:0},
+  {q:'Al usar IA con información del trabajo, ¿qué debes cuidar?', opts:['No pegar datos sensibles sin autorización','Nada, todo se puede pegar','Pegar contraseñas para que ayude mejor'], a:0},
+  {q:'¿Para qué sirve un "Project" en Claude?', opts:['Guardar documentos e instrucciones fijas de un tema','Cambiar el color de la app','Borrar el historial'], a:0},
+  {q:'¿Qué es un "Artifact"?', opts:['Algo que Claude crea en un panel y se comparte por enlace','Un error del sistema','Una contraseña temporal'], a:0},
+  {q:'¿Quién toma la decisión final sobre lo que propone Claude?', opts:['Tú: Claude propone, tú decides','La IA siempre','Nadie'], a:0},
+  {q:'Para sacarle provecho a Claude, ¿es obligatorio saber programar?', opts:['No, le hablas en español natural','Sí, solo es para programadores','Solo con comandos secretos'], a:0},
+];
+const DIAG_XP = 6; // XP por acierto SOLO en el diagnóstico final
+
+// reveal=muestra correctas/feedback · awardXp=suma XP por acierto
+function buildDiagQuiz(reveal, awardXp, keyPrefix, onComplete){
+  const wrap = document.createElement('div');
+  let answered = 0, right = 0;
+  wrap.innerHTML = DIAG_QUIZ.map((q,qi)=>`
+    <div class="tile" style="margin-bottom:12px" data-qi="${qi}">
+      <h3 style="font-size:15px">${qi+1}. ${esc(q.q)}</h3>
+      <div class="opts">${q.opts.map((o,oi)=>`<button class="q-opt" data-oi="${oi}">${esc(o)}</button>`).join('')}</div>
+      ${reveal?'<div class="q-fb"></div>':''}
+    </div>`).join('');
+  wrap.querySelectorAll('[data-qi]').forEach(block=>{
+    const qi = +block.dataset.qi; const q = DIAG_QUIZ[qi];
+    block.querySelectorAll('.q-opt').forEach(btn=>{
+      btn.onclick = async (e)=>{
+        if(block.dataset.locked) return; block.dataset.locked='1';
+        const oi = +btn.dataset.oi; const ok = oi===q.a;
+        block.querySelectorAll('.q-opt').forEach(b=>b.disabled=true);
+        if(reveal){
+          block.querySelectorAll('.q-opt').forEach((b,bi)=>{ if(bi===q.a) b.classList.add('correct'); });
+          if(!ok) btn.classList.add('wrong');
+          const fb = block.querySelector('.q-fb');
+          fb.className = 'q-fb show ' + (ok?'ok':'no');
+          fb.textContent = ok ? `✓ ¡Correcto! +${DIAG_XP} XP` : '✗ La respuesta correcta está marcada en verde.';
+          if(!ok) beep(300,.12);
+        } else {
+          btn.classList.add('chosen');
+        }
+        answered++; if(ok) right++;
+        if(ok && awardXp) await award(keyPrefix+':'+qi, DIAG_XP, e);
+        if(answered===DIAG_QUIZ.length) onComplete(right, DIAG_QUIZ.length);
+      };
+    });
+  });
+  return wrap;
+}
+
+function renderDiagnostic(mode){
+  const stage = $('#stage'); if(!stage || !me) return;
+  const isPre = mode==='pre';
+  const scoreKey = isPre ? 'pretest_score' : 'posttest_score';
+  const total = DIAG_QUIZ.length;
+
+  // Ya respondió: pantalla de espera + (en el final) la mejora.
+  if(me[scoreKey]!=null){
+    let extra = '';
+    if(!isPre && me.pretest_score!=null){
+      const d = me.posttest_score - me.pretest_score;
+      const msg = d>0 ? `📈 ¡Subiste <b>${d}</b> ${d===1?'punto':'puntos'}! Eso es aprendizaje real.`
+                : d===0 ? '¡Mantuviste tu nivel! 💪' : '¡Gracias por participar!';
+      extra = `<div class="note" style="margin-top:16px"><p>Empezaste con <b>${me.pretest_score}/${total}</b> y terminaste con <b>${me.posttest_score}/${total}</b>. ${msg}</p></div>`;
+    }
+    stage.innerHTML = `<div class="card waitbox"><div class="spin"></div>
+      <h2 style="font-size:22px">${isPre?'¡Diagnóstico inicial enviado! ✅':'¡Diagnóstico final enviado! 🏁'}</h2>
+      <p class="lead" style="margin-top:8px">Tu puntaje: <b>${me[scoreKey]}/${total}</b>. ${isPre?'Espera a que el facilitador inicie las misiones.':'¡Mira el podio cuando el facilitador lo abra!'}</p>
+      ${extra}</div>`;
+    return;
+  }
+
+  const head = isPre
+    ? `<div class="mission-head"><span class="big">🧪</span><div><span class="eyebrow">Antes de empezar</span>
+       <h1 style="font-size:clamp(22px,4vw,30px)">Diagnóstico inicial</h1></div></div>
+       <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+       <p><b>Sin nota y sin presión.</b> Solo queremos saber tu punto de partida. Responde con lo que sepas hoy — al final compararemos cuánto avanzaste. 💪</p></div>`
+    : `<div class="mission-head"><span class="big">🏁</span><div><span class="eyebrow">Para cerrar</span>
+       <h1 style="font-size:clamp(22px,4vw,30px)">Diagnóstico final</h1></div></div>
+       <div class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+       <p><b>¡Demuestra lo aprendido!</b> Son las mismas preguntas del inicio. Cada acierto suma XP y veremos cuánto mejoraste. 🚀</p></div>`;
+  stage.innerHTML = head;
+  const box = document.createElement('div'); box.style.marginTop = '14px';
+  box.appendChild(buildDiagQuiz(!isPre, !isPre, 'post', async (right)=>{
+    me[scoreKey] = right; saveMe();
+    await sb.from('cap_players').update({ [scoreKey]: right, last_seen:new Date().toISOString() }).eq('id', me.id);
+    confetti(isPre?40:130);
+    if(!isPre) beep(880,.18);
+    setTimeout(()=>renderDiagnostic(mode), isPre?450:1600);
+  }));
+  stage.appendChild(box);
 }
 
 // ============================================================
@@ -610,12 +713,14 @@ function renderPhase(){
       <p class="lead" style="max-width:420px;margin:10px auto 0">Espera a que el facilitador inicie la capacitación. Mientras tanto, mira cómo se llena el ranking en vivo →</p>
       <div style="margin-top:18px"><span class="pill teal">Conectados: <b id="lobbyCount">${players.length}</b></span></div></div>`;
   }
+  else if(phase === 'diagnostic'){ renderDiagnostic('pre'); }
   else if(phase === 'missions'){
     stage.innerHTML = renderMissionMap();
     stage.querySelectorAll('.mtile').forEach(t=> t.onclick = ()=> openMission(t.dataset.m));
   }
   else if(phase === 'teams'){ renderTeamView(); }
   else if(phase === 'hackathon'){ renderHackathon(); }
+  else if(phase === 'posttest'){ renderDiagnostic('post'); }
   else if(phase === 'podium'){ showPodium(); }
 }
 
@@ -722,13 +827,23 @@ function showPodium(){
   const avg = players.length ? Math.round(totalXp/players.length) : 0;
   const missionsCompleted = players.reduce((s,p)=>s+(p.missions_done?.filter(k=>k.startsWith('mission:')).length||0),0);
   const prompts = players.reduce((s,p)=>s+(p.prompts_created||0),0);
-  $('#podStats').innerHTML = [
+  const T = DIAG_QUIZ.length;
+  const both = players.filter(p=>p.pretest_score!=null && p.posttest_score!=null);
+  const stats = [
     [players.length,'Participantes'],
     [avg,'XP promedio'],
     [missionsCompleted,'Misiones completadas'],
     [prompts,'Prompts creados'],
     [teams.length,'Equipos'],
-  ].map(([n,l])=>`<div class="statcard"><div class="n">${n}</div><small>${l}</small></div>`).join('');
+  ];
+  if(both.length){
+    const aPre = both.reduce((s,p)=>s+p.pretest_score,0)/both.length;
+    const aPost = both.reduce((s,p)=>s+p.posttest_score,0)/both.length;
+    const pct = aPre>0 ? Math.round(((aPost-aPre)/aPre)*100) : (aPost>0?100:0);
+    stats.push([`${aPre.toFixed(1)} → ${aPost.toFixed(1)}`,`Conocimiento (sobre ${T})`]);
+    stats.push([`${pct>=0?'+':''}${pct}%`,'📈 Aprendimos juntos']);
+  }
+  $('#podStats').innerHTML = stats.map(([n,l])=>`<div class="statcard"><div class="n">${n}</div><small>${l}</small></div>`).join('');
   confetti(200); beep(880,.2); setTimeout(()=>confetti(160),500); setTimeout(()=>confetti(160),1100);
 }
 
@@ -804,11 +919,13 @@ function subscribeRealtime(){
 //  FACILITADOR (HOST)
 // ============================================================
 const PHASES = [
-  { k:'lobby',     label:'Lobby',      next:'missions',  nextLabel:'▶ Iniciar misiones' },
-  { k:'missions',  label:'Misiones',   next:'teams',     nextLabel:'🛡️ Pasar a equipos' },
-  { k:'teams',     label:'Equipos',    next:'hackathon', nextLabel:'🚀 Abrir Hackathon' },
-  { k:'hackathon', label:'Hackathon',  next:'podium',    nextLabel:'🏆 Cerrar y ver podio' },
-  { k:'podium',    label:'Podio',      next:null,        nextLabel:'' },
+  { k:'lobby',      label:'Lobby',              next:'diagnostic', nextLabel:'🧪 Diagnóstico inicial' },
+  { k:'diagnostic', label:'Diagnóstico inicial', next:'missions',  nextLabel:'▶ Iniciar misiones' },
+  { k:'missions',   label:'Misiones',          next:'teams',      nextLabel:'🛡️ Pasar a equipos' },
+  { k:'teams',      label:'Equipos',           next:'hackathon',  nextLabel:'🚀 Abrir Hackathon' },
+  { k:'hackathon',  label:'Hackathon',         next:'posttest',   nextLabel:'🏁 Diagnóstico final' },
+  { k:'posttest',   label:'Diagnóstico final', next:'podium',     nextLabel:'🏆 Cerrar y ver podio' },
+  { k:'podium',     label:'Podio',             next:null,         nextLabel:'' },
 ];
 
 async function bootHost(){
@@ -837,7 +954,7 @@ function renderHostPhase(){
   if($('#hostReset')) $('#hostReset').onclick = hostReset;
 
   renderHostStats(); renderHostTeams();
-  $('#hostQrCard').classList.toggle('hidden', phase!=='lobby');
+  $('#hostQrCard').classList.toggle('hidden', !['lobby','diagnostic'].includes(phase));
 }
 
 async function hostAdvance(next){
@@ -895,10 +1012,23 @@ function renderHostStats(){
   const avg = players.length ? Math.round(totalXp/players.length) : 0;
   const missionsCompleted = players.reduce((s,p)=>s+(p.missions_done?.filter(k=>k.startsWith('mission:')).length||0),0);
   const prompts = players.reduce((s,p)=>s+(p.prompts_created||0),0);
-  $('#hostStats').innerHTML = [
+  const T = DIAG_QUIZ.length;
+  const pre = players.filter(p=>p.pretest_score!=null);
+  const post = players.filter(p=>p.posttest_score!=null);
+  const avgPre = pre.length ? (pre.reduce((s,p)=>s+p.pretest_score,0)/pre.length) : null;
+  const avgPost = post.length ? (post.reduce((s,p)=>s+p.posttest_score,0)/post.length) : null;
+  const cards = [
     [players.length,'Registrados'],[online,'En línea'],[avg,'XP promedio'],
     [missionsCompleted,'Misiones ✓'],[prompts,'Prompts'],[teams.length,'Equipos'],
-  ].map(([n,l])=>`<div class="hstat"><div class="n">${n}</div><small>${l}</small></div>`).join('');
+  ];
+  if(avgPre!=null) cards.push([`${avgPre.toFixed(1)}/${T}`,'Pre-test prom.']);
+  if(avgPost!=null) cards.push([`${avgPost.toFixed(1)}/${T}`,'Post-test prom.']);
+  if(avgPre!=null && avgPost!=null){
+    const delta = avgPost - avgPre;
+    const pct = avgPre>0 ? Math.round((delta/avgPre)*100) : (avgPost>0?100:0);
+    cards.push([`${delta>=0?'+':''}${pct}%`,'Mejora grupo']);
+  }
+  $('#hostStats').innerHTML = cards.map(([n,l])=>`<div class="hstat"><div class="n">${n}</div><small>${l}</small></div>`).join('');
 }
 
 function renderHostTable(){
